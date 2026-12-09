@@ -11,9 +11,27 @@ Het is bewust **geen volwaardige MDM**, maar een lichtgewicht registratie- en be
 
 ## Status
 
-🌱 Opstartfase: scope en kernbeslissingen liggen vast (AWS, Go). De architectuur moet nog uitgewerkt worden.
+🌱 Mijlpaal 1: de collector leest de anti-virus-status lokaal uit (`prei-collector status`). Er wordt nog niets verstuurd.
 
 ## Documentatie
 
 - [Projectscope](docs/SCOPE.md): context, doel, wat in en buiten scope valt, en genomen beslissingen
 - [Architectuur](docs/ARCHITECTURE.md): voorstel, met eerst de lokale collector
+
+## Collector bouwen en testen
+
+Vereist: [Go](https://go.dev/dl/) (versie volgens `go.mod`).
+
+```bash
+go run ./cmd/prei-collector status          # samenvatting + rapport, er wordt niets verstuurd
+go run ./cmd/prei-collector status --json   # enkel het rapport
+```
+
+Binaries bouwen voor alle platformen:
+
+```bash
+GOOS=windows GOARCH=amd64 go build -o dist/prei-collector.exe ./cmd/prei-collector
+GOOS=darwin  GOARCH=arm64 go build -o dist/prei-collector-macos-arm64 ./cmd/prei-collector
+GOOS=darwin  GOARCH=amd64 go build -o dist/prei-collector-macos-amd64 ./cmd/prei-collector
+GOOS=linux   GOARCH=amd64 go build -o dist/prei-collector-linux-amd64 ./cmd/prei-collector
+```

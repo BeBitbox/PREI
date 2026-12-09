@@ -1,6 +1,6 @@
 # PREI — Architectuur
 
-> **Status:** voorstel, nog niet goedgekeurd.
+> **Status:** voorstel. Mijlpaal 1 (§11) is goedgekeurd en geïmplementeerd; de rest is nog niet goedgekeurd.
 > Dit document werkt eerst de **lokale verzameling van gegevens** uit: de *collector*, het geplande script uit [SCOPE §7](SCOPE.md#7-beslissingen).
 > De server-kant (AWS, database, web-UI) beschrijven we hier alleen voor zover de collector ervan afhangt. Die wordt in een volgende stap uitgewerkt.
 
@@ -56,7 +56,7 @@ Elke detector levert dezelfde gegevensstructuur op (§6). In de code komt dit ne
 |---|---|---|
 | **Windows Security Center** (WSC) | Welke AV-producten geregistreerd zijn, en per product of het *actief* en *up-to-date* is. Werkt voor Defender **en** AV van derden (Norton, ESET, ...). | WMI: namespace `root\SecurityCenter2`, klasse `AntiVirusProduct` (`displayName`, `productState`) |
 | **Microsoft Defender** (als Defender de actieve AV is) | Real-time bescherming aan/uit, signatuurversie en -datum, tijdstip van de laatste snelle en volledige scan, tamper protection | WMI: namespace `root\Microsoft\Windows\Defender`, klasse `MSFT_MpComputerStatus`. Dit is dezelfde bron als `Get-MpComputerStatus`, maar dan zonder PowerShell. |
-| **Defender-detecties** (optioneel) | Aantal gevonden bedreigingen sinds de laatste scan | WMI-klasse `MSFT_MpThreatDetection` |
+| **Defender-detecties** (optioneel) | Aantal gevonden bedreigingen in de laatste 90 dagen (zelfde termijn als de geldigheid van bewijs). Enkel het tijdstip wordt gelezen, geen namen of paden. | WMI-klasse `MSFT_MpThreatDetection` |
 
 Aandachtspunten:
 - `productState` is een bitmasker dat **niet officieel gedocumenteerd** is. De gangbare interpretatie (de byte voor "aan/uit" en de byte voor "up-to-date") moet getest worden met Defender en minstens één AV van derden.
@@ -134,6 +134,8 @@ Eén JSON-document per run. Het `schema_version`-veld laat toe het formaat later
 ```
 
 Velden die niet beschikbaar zijn op een OS, worden weggelaten in plaats van ingevuld met een gok.
+Lukt een detectiestap niet, dan staat dat in `warnings`, zodat "onbekend" niet verward wordt met "uit".
+`up_to_date` wordt enkel ingevuld als het OS dat zelf rapporteert (Windows Security Center). Voor de andere platformen beoordeelt de server de datum van de definities.
 **Nooit** in het rapport: bestandspaden van detecties, gebruikersnamen (de koppeling met de medewerker gebeurt via `device_id`), lijsten van geïnstalleerde software en netwerkgegevens.
 
 ## 7. Registratie en authenticatie van een toestel
@@ -190,7 +192,7 @@ De backend (later) komt in dezelfde repository, zodat het rapportformaat als ged
 
 ## 11. Voorgestelde mijlpalen
 
-1. **Detectie lokaal:** alleen `prei-collector status`, voor de drie OS'en. Er is nog geen server nodig. Hiermee testen we de detectie op echte toestellen van collega's (Defender, een AV van derden, XProtect, ClamAV).
+1. ✅ **Detectie lokaal:** alleen `prei-collector status`, voor de drie OS'en. Er is nog geen server nodig. Hiermee testen we de detectie op echte toestellen van collega's (Defender, een AV van derden, XProtect, ClamAV).
 2. **Registratie en versturen:** `enroll` en `run`, samen met een minimale API die rapporten ontvangt en opslaat.
 3. **Planning:** `install` en `uninstall`.
 4. **Distributie:** ondertekening en downloadpagina.
