@@ -1,7 +1,8 @@
 // Command prei-collector reads the anti-virus status of this device for PREI.
 //
-// Milestone 1 only supports "status" (show the report, send nothing) and
-// "version". See docs/ARCHITECTURE.md §3 for the full command set.
+// Without arguments (e.g. after a double-click) it opens a local status page
+// in the browser. "status" prints the same information in the terminal.
+// Nothing is sent yet. See docs/ARCHITECTURE.md §3 for the full command set.
 package main
 
 import (
@@ -11,10 +12,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"time"
 
+	"github.com/BeBitbox/PREI/internal/assess"
 	"github.com/BeBitbox/PREI/internal/collector/detect"
 	"github.com/BeBitbox/PREI/internal/collector/report"
+	"github.com/BeBitbox/PREI/internal/collector/ui"
 )
 
 // version is set at build time: -ldflags "-X main.version=0.1.0".
@@ -26,10 +31,12 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		usage(stderr)
-		return 2
+		// Double-clicked: show the status page.
+		return cmdUI(nil, stdout, stderr)
 	}
 	switch args[0] {
+	case "ui":
+		return cmdUI(args[1:], stdout, stderr)
 	case "status":
 		return cmdStatus(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
@@ -52,12 +59,33 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `PREI collector: leest de anti-virus-status van dit toestel.
 
 Gebruik:
-  prei-collector status [--json]   Toon het rapport (er wordt niets verstuurd)
+  prei-collector                   Open de statuspagina in je browser
+  prei-collector ui [--no-browser] Idem; met --no-browser wordt enkel de link getoond
+  prei-collector status [--json]   Toon het rapport in de terminal
   prei-collector version           Toon de versie
+
+Er wordt niets verstuurd.
 
 Opties voor status:
   --json   Toon enkel het rapport als JSON
 `)
+}
+
+func cmdUI(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	noBrowser := fs.Bool("no-browser", false, "open de browser niet automatisch")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err := ui.Serve(ctx, ui.Options{Version: version, OpenBrowser: !*noBrowser, Out: stdout})
+	if err != nil {
+		fmt.Fprintln(stderr, "Fout:", err)
+		return 1
+	}
+	return 0
 }
 
 func cmdStatus(args []string, stdout, stderr io.Writer) int {
@@ -87,6 +115,8 @@ func cmdStatus(args []string, stdout, stderr io.Writer) int {
 // summary renders a short, human-readable overview in Dutch.
 func summary(r report.Report) string {
 	var sb strings.Builder
+	verdict := assess.Assess(r, time.Now())
+	fmt.Fprintf(&sb, "Beoordeling:  %s\n", verdict.Headline)
 	fmt.Fprintf(&sb, "Toestel:      %s\n", r.Hostname)
 	fmt.Fprintf(&sb, "Systeem:      %s %s\n", firstNonEmpty(r.OS.Name, r.OS.Family), r.OS.Version)
 	if len(r.AVProducts) == 0 {

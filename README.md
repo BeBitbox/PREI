@@ -11,7 +11,7 @@ Het is bewust **geen volwaardige MDM**, maar een lichtgewicht registratie- en be
 
 ## Status
 
-🌱 Mijlpaal 1: de collector leest de anti-virus-status lokaal uit (`prei-collector status`). Er wordt nog niets verstuurd.
+🌱 Mijlpaal 1: de collector leest de anti-virus-status lokaal uit en toont die op een statuspagina in de browser. Er wordt nog niets verstuurd.
 
 ## Documentatie
 
@@ -23,7 +23,8 @@ Het is bewust **geen volwaardige MDM**, maar een lichtgewicht registratie- en be
 Vereist: [Go](https://go.dev/dl/) (versie volgens `go.mod`).
 
 ```bash
-go run ./cmd/prei-collector status          # samenvatting + rapport, er wordt niets verstuurd
+go run ./cmd/prei-collector                 # statuspagina in de browser (ook bij dubbelklik)
+go run ./cmd/prei-collector status          # samenvatting + rapport in de terminal
 go run ./cmd/prei-collector status --json   # enkel het rapport
 ```
 

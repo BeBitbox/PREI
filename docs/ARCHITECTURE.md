@@ -39,12 +39,29 @@
 
 | Commando | Wat doet het? |
 |---|---|
+| `prei-collector` (zonder argumenten, bv. dubbelklik) of `prei-collector ui` | Opent een **lokale statuspagina** in de browser (zie §3.1). |
 | `prei-collector enroll <code>` | Koppelt het toestel aan de medewerker met een eenmalige code uit de PREI-webinterface (zie §7). |
 | `prei-collector status` | Verzamelt de AV-status en **toont** het rapport, zonder iets te versturen. |
 | `prei-collector run` | Verzamelt de AV-status en **verstuurt** het rapport. Dit is wat de planner uitvoert. |
 | `prei-collector install` | Registreert een dagelijkse taak in de planner van het OS. |
 | `prei-collector uninstall` | Verwijdert de taak, de sleutel en de lokale configuratie, en meldt het toestel af bij PREI. |
 | `prei-collector version` | Toont de versie. |
+
+### 3.1 Lokale statuspagina
+
+Voor medewerkers zonder technische achtergrond, vooral tijdens de testfase. In de echte uitrol toont de PREI-webportal de status.
+
+- Een dubbelklik op de collector start een kleine webserver op `127.0.0.1` (willekeurige poort) en opent de browser.
+- De pagina toont een beoordeling in gewone taal: **in orde** (groen), **aandacht nodig** (oranje) of **geen actieve anti-virus** (rood). Daaronder staan de afzonderlijke controles met uitleg, een knop "Kopieer rapport" en het technische rapport.
+- **Beveiliging:** de server luistert enkel op loopback, de URL bevat een willekeurig token, en verzoeken met een vreemde `Host`-header worden geweigerd (bescherming tegen DNS-rebinding). Er wordt niets verstuurd.
+- De server stopt vanzelf 3 minuten nadat de pagina gesloten is (de pagina stuurt elke 10 seconden een signaal), of na 5 minuten als de pagina nooit geopend werd.
+- De beoordelingsregels staan in `internal/assess`, los van de collector, zodat de server ze later kan hergebruiken.
+
+**Voorlopige drempels** (te bevestigen, zie §12 vraag F):
+- Virusdefinities ouder dan **14 dagen** → aandacht nodig. Voor XProtect is dat **90 dagen**, omdat Apple minder vaak updates uitbrengt.
+- Real-time bescherming uit, of het product meldt zelf "niet up-to-date" → aandacht nodig.
+- Gatekeeper of SIP uit → aandacht nodig.
+- Manipulatiebeveiliging van Defender uit, of gevonden bedreigingen → enkel ter info.
 
 ## 4. Detectie per besturingssysteem
 
@@ -206,3 +223,4 @@ De backend (later) komt in dezelfde repository, zodat het rapportformaat als ged
 | C | Hoeveel detail van scanresultaten: alleen het aantal gevonden bedreigingen, of ook de namen van de bedreigingen (nooit bestandspaden)? | Alleen het aantal |
 | D | Rapportfrequentie: dagelijks, of ook bij elke aanmelding? | Dagelijks, en bij aanmelden |
 | E | Aanvaardt de auditor het model "geautomatiseerde zelfverklaring" (§8)? | Afstemmen voordat we veel bouwen |
+| F | Welke drempels gelden voor "aandacht nodig" (§3.1)? | De voorlopige drempels van §3.1 bevestigen |

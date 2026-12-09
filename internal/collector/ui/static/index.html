@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PREI – Toestelcontrole</title>
+<style>
+  :root {
+    --bg: #f5f6f4; --card: #ffffff; --text: #1d2420; --muted: #5d6762; --line: #e3e6e3;
+    --ok: #1f7a4d; --ok-bg: #e5f4ec; --warn: #9a5b00; --warn-bg: #fdf0db;
+    --bad: #b3261e; --bad-bg: #fbe6e4; --info: #3c5a78; --info-bg: #e8eff6;
+    --accent: #2f6b3f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141816; --card: #1d2320; --text: #e8ece9; --muted: #a2aca6; --line: #2e3632;
+      --ok: #6fd3a0; --ok-bg: #173327; --warn: #f2b65c; --warn-bg: #3a2b12;
+      --bad: #f2948d; --bad-bg: #3d1c1a; --info: #9cc0e4; --info-bg: #1b2a38;
+      --accent: #7fc48f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 48px; }
+  header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 20px; }
+  header h1 { font-size: 22px; margin: 0; letter-spacing: .5px; }
+  header span { color: var(--muted); font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+  .verdict { display: flex; gap: 16px; align-items: center; }
+  .badge {
+    flex: none; width: 56px; height: 56px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 28px; font-weight: 700;
+  }
+  .verdict h2 { margin: 0; font-size: 22px; }
+  .verdict p { margin: 4px 0 0; color: var(--muted); }
+  .ok      .badge { background: var(--ok-bg);   color: var(--ok); }
+  .warning .badge { background: var(--warn-bg); color: var(--warn); }
+  .problem .badge { background: var(--bad-bg);  color: var(--bad); }
+  .loading .badge { background: var(--line);    color: var(--muted); }
+  .device { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  ul.checks { list-style: none; padding: 0; margin: 20px 0 0; }
+  ul.checks li { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+  ul.checks li:first-child { border-top: 0; }
+  .icon {
+    flex: none; width: 24px; height: 24px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 14px; font-weight: 700; margin-top: 1px;
+  }
+  .lvl-ok .icon      { background: var(--ok-bg);   color: var(--ok); }
+  .lvl-warning .icon { background: var(--warn-bg); color: var(--warn); }
+  .lvl-problem .icon { background: var(--bad-bg);  color: var(--bad); }
+  .lvl-info .icon    { background: var(--info-bg); color: var(--info); }
+  .check-title { font-weight: 600; }
+  .check-detail { color: var(--muted); font-size: 14px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+  button {
+    font: inherit; font-size: 15px; padding: 10px 16px; border-radius: 10px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { button.primary { color: #0f1a12; } }
+  button:disabled { opacity: .6; cursor: default; }
+  details { margin-top: 20px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  pre {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; overflow: auto; font-size: 12px; max-height: 360px;
+  }
+  .note { margin-top: 20px; font-size: 13px; color: var(--muted); text-align: center; }
+  .banner {
+    display: none; margin-bottom: 16px; padding: 12px 16px; border-radius: 10px;
+    background: var(--warn-bg); color: var(--warn); font-size: 14px;
+  }
+  .toast { color: var(--ok); font-size: 14px; align-self: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🥬 PREI</h1>
+    <span>Controle van je toestel</span>
+  </header>
+
+  <div class="banner" id="stopped">
+    De statuspagina is gestopt. Start PREI opnieuw om je toestel nog eens te controleren.
+  </div>
+
+  <section class="card loading" id="card" aria-live="polite">
+    <div class="verdict">
+      <div class="badge" id="badge">…</div>
+      <div>
+        <h2 id="headline">Bezig met controleren…</h2>
+        <p id="advice">Dit duurt enkele seconden.</p>
+      </div>
+    </div>
+
+    <ul class="checks" id="checks"></ul>
+
+    <div class="device" id="device" hidden></div>
+
+    <div class="actions">
+      <button class="primary" id="refresh">Opnieuw controleren</button>
+      <button id="copy" disabled>Kopieer rapport</button>
+      <span class="toast" id="toast"></span>
+    </div>
+
+    <details>
+      <summary>Technische details</summary>
+      <p class="check-detail">Dit is het rapport dat later naar PREI verstuurd wordt.</p>
+      <pre id="json"></pre>
+    </details>
+  </section>
+
+  <p class="note">
+    Er wordt niets verstuurd: deze pagina draait enkel op je eigen computer.<br>
+    PREI kijkt alleen naar je anti-virus, niet naar je bestanden of je surfgedrag.
+  </p>
+</main>
+
+<script>
+(() => {
+  const base = location.pathname.replace(/\/?$/, "/");
+  const $ = (id) => document.getElementById(id);
+  const icons = { ok: "✓", warning: "!", problem: "✕", info: "i" };
+  let reportText = "";
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+
+  function render(data) {
+    const a = data.assessment;
+    const r = data.report;
+    $("card").className = "card " + a.overall;
+    $("badge").textContent = icons[a.overall] || "?";
+    $("headline").textContent = a.headline;
+    $("advice").textContent = a.advice || "Je anti-virus is actief en up-to-date.";
+
+    const list = $("checks");
+    list.replaceChildren();
+    for (const c of a.checks) {
+      const li = el("li", "lvl-" + c.level);
+      li.append(el("span", "icon", icons[c.level] || ""));
+      const body = el("div");
+      body.append(el("div", "check-title", c.title));
+      if (c.detail) body.append(el("div", "check-detail", c.detail));
+      li.append(body);
+      list.append(li);
+    }
+
+    const os = [r.os.name || r.os.family, r.os.version].filter(Boolean).join(" ");
+    $("device").textContent = "Toestel: " + r.hostname + " · " + os + " · PREI " + data.version;
+    $("device").hidden = false;
+
+    reportText = JSON.stringify(r, null, 2);
+    $("json").textContent = reportText;
+    $("copy").disabled = false;
+  }
+
+  async function check() {
+    $("refresh").disabled = true;
+    $("card").className = "card loading";
+    $("badge").textContent = "…";
+    $("headline").textContent = "Bezig met controleren…";
+    $("advice").textContent = "Dit duurt enkele seconden.";
+    try {
+      const res = await fetch(base + "api/status", { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status);
+      render(await res.json());
+    } catch (e) {
+      stopped();
+    } finally {
+      $("refresh").disabled = false;
+    }
+  }
+
+  function stopped() {
+    $("stopped").style.display = "block";
+    $("refresh").disabled = true;
+    clearInterval(pinger);
+  }
+
+  async function copyReport() {
+    try {
+      await navigator.clipboard.writeText(reportText);
+    } catch (e) {
+      // Fallback for browsers that block the clipboard API.
+      const ta = el("textarea");
+      ta.value = reportText;
+      document.body.append(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    $("toast").textContent = "Gekopieerd ✓";
+    setTimeout(() => ($("toast").textContent = ""), 2500);
+  }
+
+  // Keep the local server alive while this page is open.
+  const pinger = setInterval(() => {
+    fetch(base + "api/ping", { cache: "no-store" }).catch(stopped);
+  }, 10000);
+
+  $("refresh").addEventListener("click", check);
+  $("copy").addEventListener("click", copyReport);
+  check();
+})();
+</script>
+</body>
+</html>
