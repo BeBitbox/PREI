@@ -11,8 +11,8 @@ Het is bewust **geen volwaardige MDM**, maar een lichtgewicht registratie- en be
 
 ## Status
 
-🌱 Opstartfase: de scope is vastgelegd, de technische keuzes moeten nog gemaakt worden.
+🌱 Opstartfase: scope en kernbeslissingen liggen vast (AWS, Go). De architectuur moet nog uitgewerkt worden.
 
 ## Documentatie
 
-- [Projectscope](docs/SCOPE.md): context, doel, wat in en buiten scope valt, en open beslissingen
+- [Projectscope](docs/SCOPE.md): context, doel, wat in en buiten scope valt, en genomen beslissingen

@@ -8,7 +8,7 @@ Lees [`docs/SCOPE.md`](docs/SCOPE.md) volledig voordat je iets doet. Dat documen
 
 ## Werkwijze
 
-- **Begin niet te coderen zolang er open beslissingen zijn** (§7 van SCOPE.md) die je werk raken. Stel eerst vragen.
+- **Begin niet te coderen zolang er open beslissingen zijn** (§7 van SCOPE.md, alles wat daar niet als *Beslist* staat) die je werk raken. Stel eerst vragen.
 - Stel architectuur- en stackkeuzes voor met een korte motivatie, en wacht op goedkeuring.
 - Werk in kleine, afgebakende stappen. Eén mijlpaal per keer.
 - Wordt er een beslissing genomen? Werk dan SCOPE.md bij: status *Beslist* en de gekozen optie.
