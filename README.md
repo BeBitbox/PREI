@@ -16,3 +16,4 @@ Het is bewust **geen volwaardige MDM**, maar een lichtgewicht registratie- en be
 ## Documentatie
 
 - [Projectscope](docs/SCOPE.md): context, doel, wat in en buiten scope valt, en genomen beslissingen
+- [Architectuur](docs/ARCHITECTURE.md): voorstel, met eerst de lokale collector

@@ -5,6 +5,7 @@ Instructies voor AI-agents die aan PREI werken.
 ## Eerst lezen
 
 Lees [`docs/SCOPE.md`](docs/SCOPE.md) volledig voordat je iets doet. Dat document is de bron van waarheid voor wat PREI wel en niet doet.
+Lees daarna [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) voor het technische ontwerp. Zolang daar *voorstel* staat, is het nog niet goedgekeurd.
 
 ## Werkwijze
 
