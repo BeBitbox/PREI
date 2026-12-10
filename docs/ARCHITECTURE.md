@@ -1,63 +1,65 @@
 # PREI — Architectuur
 
-> **Status:** voorstel. Mijlpaal 1 (§11) is goedgekeurd en geïmplementeerd; de rest is nog niet goedgekeurd.
-> Dit document werkt eerst de **lokale verzameling van gegevens** uit: de *collector*, het geplande script uit [SCOPE §7](SCOPE.md#7-beslissingen).
-> De server-kant (AWS, database, web-UI) beschrijven we hier alleen voor zover de collector ervan afhangt. Die wordt in een volgende stap uitgewerkt.
+> **Status:** mijlpaal 1 is geïmplementeerd (§12). De gegevensstroom (§10) is beslist ([SCOPE §7](SCOPE.md#7-beslissingen)); de uitwerking ervan is nog een voorstel.
+> §2–§9 beschrijven de *collector* op het toestel, §10 de server-kant: statische pagina, Lambda, S3, Airflow, Snowflake en Tableau.
+> De tekeningen staan in [FLOW.md](FLOW.md).
 
 ---
 
 ## 1. Overzicht
 
 ```
- Toestel van medewerker                          AWS
-┌──────────────────────────────┐          ┌───────────────────────┐
-│ Planner van het OS           │          │                       │
-│ (Task Scheduler / launchd /  │          │   PREI API (Go)       │
-│  systemd user timer)         │          │   ├─ /enroll          │
-│         │ dagelijks          │  HTTPS   │   └─ /reports         │
-│         ▼                    │ ───────► │                       │
-│ prei-collector (Go-binary)   │ getekend │   Database + web-UI   │
-│  ├─ detector per OS          │ rapport  │   (Entra ID login)    │
-│  ├─ rapport opbouwen         │          │                       │
-│  └─ ondertekenen & versturen │          └───────────────────────┘
-│                              │
-│ Sleutel in OS-sleutelhanger  │
-└──────────────────────────────┘
+ Toestel medewerker                AWS                                    Dataplatform
+┌──────────────────┐     ┌────────────────────────────────────┐     ┌──────────────────────┐
+│ prei-collector   │────►│ API Gateway ──► Lambda (Go) ──► S3 │────►│ Airflow ──► Snowflake│
+│ (dagelijks)      │JSON │                 validatie          │     │              │       │
+│                  │     │                                    │     │              ▼       │
+│ Browser ─────────┼────►│ Statische pagina (S3 + CloudFront) │     │           Tableau ───┼──► CISO & security
+│  upload / download     │  • collector downloaden            │     └──────────────────────┘
+└──────────────────┘     │  • bewijs handmatig opladen ──► API│
+                         └────────────────────────────────────┘
 ```
 
-**Kernidee:** één Go-codebase levert één binary per OS (Windows, macOS, Linux). Die binary leest **alleen** de anti-virus-status uit en stuurt een klein, ondertekend JSON-rapport naar PREI.
+**Kernidee:**
+- Eén Go-codebase levert één collector per OS. Die leest **alleen** de anti-virus-status uit en stuurt een klein JSON-rapport naar de **Lambda**.
+- Wie de collector niet kan gebruiken, laadt bewijs handmatig op via de **statische pagina**. Ook dat gaat naar de Lambda.
+- De Lambda **valideert** en schrijft enkel geldige gegevens als **bestand naar S3**. Vanaf daar laadt **Airflow** alles in **Snowflake**, en **Tableau** toont het aan de CISO en security.
+- Er is **geen login** en **geen eigen database of web-applicatie**.
+
+Zie [FLOW.md](FLOW.md) voor de tekeningen.
 
 ## 2. Ontwerpprincipes
 
 1. **Dataminimalisatie:** de collector verzamelt alleen wat in §6 (rapportformaat) staat. Hij leest geen bestanden, gebruikersdata, locatie of geïnstalleerde software, op de AV-detectie na.
 2. **Transparantie:** de medewerker kan altijd zien wat er verstuurd wordt (`prei-collector status` toont het exacte rapport zonder het te versturen).
 3. **Geen admin-rechten nodig:** installatie en uitvoering gebeuren in de context van de gebruiker. Dat past bij BYOD: het blijft het toestel van de medewerker.
-4. **Alleen uitgaand verkeer:** de collector maakt enkel HTTPS-verbindingen naar de PREI API. Er luistert niets op het toestel.
-5. **Eenvoudig te verwijderen:** `prei-collector uninstall` verwijdert de planning, de sleutel en de lokale bestanden.
+4. **Alleen uitgaand verkeer:** de collector maakt enkel HTTPS-verbindingen naar de PREI-API (API Gateway voor de Lambda). Het enige dat op het toestel luistert, is de lokale statuspagina (§3.1), en die enkel op `127.0.0.1` zolang ze open is.
+5. **Eenvoudig te verwijderen:** `prei-collector uninstall` verwijdert de planning en de lokale bestanden.
 
 ## 3. De collector: commando's
 
 | Commando | Wat doet het? |
 |---|---|
 | `prei-collector` (zonder argumenten, bv. dubbelklik) of `prei-collector ui` | Opent een **lokale statuspagina** in de browser (zie §3.1). |
-| `prei-collector enroll <code>` | Koppelt het toestel aan de medewerker met een eenmalige code uit de PREI-webinterface (zie §7). |
+| `prei-collector setup` | Vraagt het **e-mailadres** van de medewerker en maakt een willekeurig toestel-ID aan (zie §7). Dit kan ook via de statuspagina. |
 | `prei-collector status` | Verzamelt de AV-status en **toont** het rapport, zonder iets te versturen. |
 | `prei-collector run` | Verzamelt de AV-status en **verstuurt** het rapport. Dit is wat de planner uitvoert. |
 | `prei-collector install` | Registreert een dagelijkse taak in de planner van het OS. |
-| `prei-collector uninstall` | Verwijdert de taak, de sleutel en de lokale configuratie, en meldt het toestel af bij PREI. |
+| `prei-collector uninstall` | Verwijdert de taak en de lokale configuratie. Het toestel verdwijnt uit het dashboard zodra er 90 dagen geen rapport meer binnenkomt. |
 | `prei-collector version` | Toont de versie. |
 
 ### 3.1 Lokale statuspagina
 
-Voor medewerkers zonder technische achtergrond, vooral tijdens de testfase. In de echte uitrol toont de PREI-webportal de status.
+Voor medewerkers zonder technische achtergrond. PREI heeft geen web-applicatie waar medewerkers hun status kunnen bekijken (Tableau is enkel voor security), dus deze pagina is **de plek waar een medewerker de eigen status ziet**.
+Later komen er een veld voor het e-mailadres en een knop "Versturen" bij (mijlpaal 2).
 
 - Een dubbelklik op de collector start een kleine webserver op `127.0.0.1` (willekeurige poort) en opent de browser.
 - De pagina toont een beoordeling in gewone taal: **in orde** (groen), **aandacht nodig** (oranje) of **geen actieve anti-virus** (rood). Daaronder staan de afzonderlijke controles met uitleg, een knop "Kopieer rapport" en het technische rapport.
 - **Beveiliging:** de server luistert enkel op loopback, de URL bevat een willekeurig token, en verzoeken met een vreemde `Host`-header worden geweigerd (bescherming tegen DNS-rebinding). Er wordt niets verstuurd.
 - De server stopt vanzelf 3 minuten nadat de pagina gesloten is (de pagina stuurt elke 10 seconden een signaal), of na 5 minuten als de pagina nooit geopend werd.
-- De beoordelingsregels staan in `internal/assess`, los van de collector, zodat de server ze later kan hergebruiken.
+- De beoordelingsregels staan in `internal/assess`, los van de collector, zodat de Lambda ze hergebruikt (§10.2). Medewerker en security zien zo dezelfde beoordeling.
 
-**Voorlopige drempels** (te bevestigen, zie §12 vraag F):
+**Voorlopige drempels** (te bevestigen, zie §13 vraag F):
 - Virusdefinities ouder dan **14 dagen** → aandacht nodig. Voor XProtect is dat **90 dagen**, omdat Apple minder vaak updates uitbrengt.
 - Real-time bescherming uit, of het product meldt zelf "niet up-to-date" → aandacht nodig.
 - Gatekeeper of SIP uit → aandacht nodig.
@@ -128,6 +130,7 @@ Eén JSON-document per run. Het `schema_version`-veld laat toe het formaat later
 {
   "schema_version": 1,
   "device_id": "3f6c2a1e-....",
+  "employee_email": "jan.peeters@bedrijf.be",
   "collected_at": "2026-12-09T08:15:00Z",
   "collector_version": "0.1.0",
   "os": { "family": "windows", "name": "Windows 11 Pro", "version": "10.0.26100" },
@@ -153,74 +156,160 @@ Eén JSON-document per run. Het `schema_version`-veld laat toe het formaat later
 Velden die niet beschikbaar zijn op een OS, worden weggelaten in plaats van ingevuld met een gok.
 Lukt een detectiestap niet, dan staat dat in `warnings`, zodat "onbekend" niet verward wordt met "uit".
 `up_to_date` wordt enkel ingevuld als het OS dat zelf rapporteert (Windows Security Center). Voor de andere platformen beoordeelt de server de datum van de definities.
-**Nooit** in het rapport: bestandspaden van detecties, gebruikersnamen (de koppeling met de medewerker gebeurt via `device_id`), lijsten van geïnstalleerde software en netwerkgegevens.
+`device_id` is een willekeurig UUID dat de collector bij `setup` aanmaakt. `employee_email` is wat de medewerker zelf opgaf (zie §7). Beide velden zijn nog niet geïmplementeerd: ze komen er in mijlpaal 2, met `schema_version` 2.
+**Nooit** in het rapport: bestandspaden van detecties, de gebruikersnaam van het OS-account, lijsten van geïnstalleerde software en netwerkgegevens.
 
-## 7. Registratie en authenticatie van een toestel
+## 7. Identificatie van toestel en medewerker
 
-1. De medewerker meldt zich aan in de PREI-webinterface (Entra ID) en klikt op **"Toestel toevoegen"**.
-2. PREI toont een **eenmalige registratiecode** (kort geldig, bv. 15 minuten).
-3. De medewerker voert `prei-collector enroll <code>` uit, en daarna `prei-collector install`.
-4. De collector maakt lokaal een **Ed25519-sleutelpaar** aan en stuurt de **publieke** sleutel, samen met de code en basisgegevens (OS, hostname), naar `/enroll`.
-5. PREI koppelt het toestel aan de medewerker en geeft een `device_id` terug.
-6. Elk rapport wordt **ondertekend** met de private sleutel. De handtekening en een tijdstempel staan in een HTTP-header, zodat oude rapporten niet opnieuw ingestuurd kunnen worden. PREI controleert de handtekening met de opgeslagen publieke sleutel.
+Er is **geen login en geen authenticatie** ([SCOPE §7](SCOPE.md#7-beslissingen), beslissingen 10 en 11).
 
-Waarom een sleutelpaar in plaats van een API-token? De server bewaart dan **geen geheim**: een lek van de database laat niet toe om rapporten te vervalsen.
+1. Bij de eerste start vraagt de collector het **e-mailadres** van de medewerker, via de statuspagina of via `prei-collector setup`.
+2. De collector maakt een **willekeurig toestel-ID** (UUID v4) aan.
+3. Beide worden lokaal bewaard in een configuratiebestand van de gebruiker (bv. `~/.config/prei/config.json`, of `%APPDATA%\PREI\config.json` op Windows). Er is geen sleutel of geheim.
+4. Elk rapport bevat dat e-mailadres en het toestel-ID. Snowflake groepeert de rapporten per toestel-ID en per e-mailadres.
 
-Opslag van de private sleutel:
-- Windows: Credential Manager (DPAPI)
-- macOS: Keychain
-- Linux: Secret Service (GNOME Keyring/KWallet). Is die er niet, dan een bestand met rechten `0600` in `~/.config/prei/`.
+**Gevolgen:**
+- Het e-mailadres is **niet geverifieerd**. Een tikfout of een fout adres komt zo in het dashboard terecht. De Lambda aanvaardt daarom enkel adressen van de eigen e-maildomeinen (§10.3). Tableau toont toestellen per e-mailadres, zodat security vreemde gevallen kan opmerken.
+- Iemand die het toestel-ID van een ander toestel kent, kan rapporten voor dat toestel insturen. Het toestel-ID is niet geheim, maar staat ook nergens publiek.
 
-Go-bibliotheek: `github.com/zalando/go-keyring`.
+## 8. Wat PREI níét kan garanderen
 
-## 8. Wat de collector níét kan garanderen
-
-Het gaat om de privé-toestellen van medewerkers, die er zelf volledige controle over hebben. Iemand met kwade bedoelingen kan het rapport dus vervalsen (bv. de binary aanpassen of de sleutel kopiëren).
-PREI is daarom een **systeem van geautomatiseerde zelfverklaring met technisch bewijs**, geen manipulatiebestendige attestatie zoals een echte MDM.
-Het is belangrijk om dit **expliciet met de auditor af te stemmen**. Wat PREI wel aantoont:
-- welke toestellen er zijn en van wie,
-- dat er per toestel aantoonbaar en regelmatig gecontroleerd wordt,
-- dat elk rapport aan één geregistreerd toestel gebonden is (handtekening),
-- en dat afwijkingen zichtbaar worden in het dashboard.
+Het gaat om de privé-toestellen van medewerkers, die er zelf volledige controle over hebben. Daarnaast is er geen authenticatie (§7). Een rapport of upload kan dus vervalst worden.
+PREI is daarom een **systeem van zelfverklaring met technisch bewijs**, geen manipulatiebestendige attestatie zoals een echte MDM.
+Het is belangrijk om dit **expliciet met de auditor af te stemmen** (vraag E). Wat PREI wel aantoont:
+- welke toestellen er gemeld worden en door wie,
+- dat er per toestel regelmatig gecontroleerd wordt, met de technische details van de anti-virus,
+- dat elk ontvangen rapport onveranderd bewaard wordt (S3, §10.4),
+- en dat afwijkingen zichtbaar worden in het Tableau-dashboard.
 
 ## 9. Distributie
 
 | OS | Formaat | Aandachtspunt |
 |---|---|---|
-| Windows | `.exe` (later eventueel `.msi`) | Zonder **Authenticode-codesignering** waarschuwt SmartScreen de gebruiker. Daarvoor is een code signing-certificaat nodig (betalend). |
-| macOS | universele binary (Intel + Apple Silicon) | Zonder **Developer ID-ondertekening en notarisatie** blokkeert Gatekeeper de binary. Daarvoor is een Apple Developer-account nodig (betalend). |
+| Windows | `.zip` met `.exe` (later eventueel `.msi`) | Zonder **Authenticode-codesignering** waarschuwt SmartScreen de gebruiker. Daarvoor is een code signing-certificaat nodig (betalend). |
+| macOS | `.tar.gz` per architectuur (Intel en Apple Silicon) | Zonder **Developer ID-ondertekening en notarisatie** blokkeert Gatekeeper de binary. Daarvoor is een Apple Developer-account nodig (betalend). |
 | Linux | `.tar.gz`, later eventueel `.deb`/`.rpm` | Geen ondertekening vereist, maar we publiceren wel checksums. |
 
-De binaries worden aangeboden via de PREI-webinterface. Automatische updates vallen buiten de eerste versie: de collector rapporteert zijn versie, zodat PREI verouderde collectors kan tonen.
+De bestanden worden gebouwd door de release-workflow (GitHub Release bij een `v*`-tag). De **statische PREI-pagina** biedt ze aan om te downloaden (§10.1).
+Automatische updates vallen buiten de eerste versie: de collector rapporteert zijn versie, zodat Tableau verouderde collectors kan tonen.
 
-## 10. Codestructuur (voorstel)
+## 10. Server-kant en gegevensstroom
+
+Zie [FLOW.md](FLOW.md) voor de tekeningen.
+
+### 10.1 Statische pagina
+
+- Statische HTML/JS in een privé **S3-bucket**, bereikbaar via **CloudFront** (HTTPS, eigen domeinnaam).
+- Inhoud:
+  - **Collector downloaden:** met automatische suggestie van het juiste bestand op basis van het OS van de browser.
+  - **Bewijs handmatig opladen:** een formulier met e-mailadres, toestelnaam, OS, AV-product en een bestand (screenshot of scanrapport). Het formulier stuurt naar `POST /v1/uploads`.
+  - Uitleg over wat PREI verzamelt en waarom (transparantie, GDPR).
+- Geen login, geen cookies en geen trackers.
+- De download-bestanden worden bij elke release naar dezelfde bucket gekopieerd, zodat medewerkers geen GitHub-toegang nodig hebben.
+
+### 10.2 API en Lambda
+
+- **API Gateway** (HTTP API of REST API) met één **Lambda** in Go (runtime `provided.al2023`, arm64).
+- De Lambda hergebruikt de Go-pakketten uit deze repo: `internal/collector/report` voor het formaat en `internal/assess` voor de beoordeling.
+
+| Endpoint | Afzender | Inhoud | Antwoord |
+|---|---|---|---|
+| `POST /v1/reports` | collector | JSON-rapport (§6) | `202` als geldig, anders `400` met een reden |
+| `POST /v1/uploads` | statische pagina | `multipart/form-data`: formuliervelden + één bestand | `202` als geldig, anders `400` met een reden in het Nederlands |
+
+**Validatie** (alles moet slagen, anders wordt er niets opgeslagen):
+- **Formaat:** geldige JSON of multipart, gekende `schema_version`, enkel gekende velden, verplichte velden aanwezig.
+- **E-mailadres:** geldig formaat, en het domein staat op de lijst van eigen e-maildomeinen (configuratie van de Lambda).
+- **Tijdstip:** `collected_at` ligt niet meer dan 1 uur in de toekomst en niet meer dan 7 dagen in het verleden.
+- **Grenzen:** rapport ≤ 64 KB, maximaal 10 AV-producten, strings ≤ 256 tekens.
+- **Uploads:** één bestand van maximaal **4 MB**, van het type PNG, JPEG of PDF. Het type wordt gecontroleerd **op de inhoud**, niet op de extensie. De limiet van 4 MB komt van de maximale payload van een Lambda (6 MB), na base64-codering door API Gateway.
+
+**Bij een geldig verzoek:**
+- Ontvangsttijd, een uniek `submission_id`, de bron (`collector` of `manual`) en de beoordeling uit `internal/assess` worden toegevoegd.
+- Het IP-adres wordt **niet** bewaard (dataminimalisatie). Het staat wel tijdelijk in de logs van API Gateway en WAF.
+- Er wordt **één bestand per verzoek** naar S3 geschreven (§10.4).
+
+### 10.3 Bescherming van een publiek endpoint
+
+Omdat er geen authenticatie is, moet het endpoint zich zelf beschermen:
+- **Throttling** in API Gateway, bv. 10 verzoeken per seconde met een burst van 20 (nog af te stemmen op het aantal medewerkers).
+- **AWS WAF** met een *rate-based rule* per IP-adres, bv. maximaal 100 verzoeken per 5 minuten, plus de standaard AWS managed rules.
+- **CORS** voor `/v1/uploads` enkel vanaf het domein van de statische pagina. De collector heeft geen CORS nodig.
+- **Strenge validatie** (§10.2) en een lijst van toegelaten e-maildomeinen.
+- **Bewaking:** een CloudWatch-alarm op een ongewoon aantal verzoeken of `400`-antwoorden.
+- Optioneel kunnen we later een eenvoudige gedeelde sleutel in de collector inbouwen. Dat houdt toevallige spam tegen, maar het is geen echte beveiliging, want de sleutel zit in de publiek downloadbare binary.
+
+### 10.4 Opslag op S3
+
+Eén privé **intake-bucket**, versleuteld (SSE-KMS), met versiebeheer en zonder publieke toegang:
 
 ```
-cmd/prei-collector/        main, CLI-commando's
+s3://prei-intake-<omgeving>/
+  reports/dt=JJJJ-MM-DD/<submission_id>.json    rapport van de collector + beoordeling
+  manual/dt=JJJJ-MM-DD/<submission_id>.json     metadata van een handmatige upload
+  evidence/dt=JJJJ-MM-DD/<submission_id>.<ext>  het opgeladen bestand zelf
+```
+
+- **Schrijven** mag enkel de Lambda; ze kan niets lezen of verwijderen. **Lezen** mag enkel Airflow, plus security voor de bestanden in `evidence/`.
+- **Bewaartermijn:** een S3-lifecycleregel verwijdert alles na **365 dagen** ([SCOPE §7](SCOPE.md#7-beslissingen), beslissing 7).
+- Optioneel: **S3 Object Lock** (governance mode, 365 dagen), zodat aantoonbaar is dat niemand rapporten achteraf gewijzigd heeft. Dat is sterk voor de audit trail.
+
+### 10.5 Airflow, Snowflake en Tableau
+
+- **Airflow:** een DAG laadt de nieuwe bestanden, bv. elk uur, met `COPY INTO` vanuit een Snowflake *external stage* op de bucket. `COPY INTO` onthoudt welke bestanden al geladen zijn, dus elk bestand wordt maar één keer ingelezen.
+- **Snowflake:**
+  - `RAW_REPORTS` en `RAW_MANUAL`: één rij per bestand, met de JSON als `VARIANT` en de S3-sleutel.
+  - Views voor Tableau:
+    - laatste status per toestel;
+    - een toestel is **compliant** als het laatste geldige bewijs ≤ 90 dagen oud is en de beoordeling "in orde" is;
+    - handmatige uploads staan op *te beoordelen*;
+    - toestellen per e-mailadres;
+    - verouderde collectorversies.
+  - **Bewaartermijn:** een geplande taak (Airflow of Snowflake Task) verwijdert rijen ouder dan 365 dagen.
+- **Tableau:** een dashboard voor de CISO en security, met alleen-lezen toegang voor auditors. Toegang wordt geregeld in Tableau en Snowflake.
+- **Beoordeling van handmatig bewijs:** security opent het bestand vanuit Tableau via de S3-sleutel. Hoe dat precies gebeurt, is open vraag H.
+
+## 11. Codestructuur
+
+```
+cmd/prei-collector/        collector: CLI en statuspagina
+cmd/prei-lambda/           Lambda-handler (mijlpaal 2)
 internal/collector/
-  detect/                  Detector-interface + detect_windows.go, detect_darwin.go, detect_linux.go
-  report/                  rapportstructuur (§6) en JSON
-  enroll/                  registratie en sleutelbeheer
-  transport/               HTTPS-client, ondertekening, wachtrij bij offline
-  schedule/                install/uninstall per OS
+  detect/                  detectie per OS
+  report/                  rapportformaat (§6), gedeeld met de Lambda
+  ui/                      lokale statuspagina
+  config/                  e-mailadres en toestel-ID (mijlpaal 2)
+  transport/               versturen, wachtrij bij offline (mijlpaal 2)
+  schedule/                install/uninstall per OS (mijlpaal 3)
+internal/assess/           beoordeling, gedeeld door collector en Lambda
+internal/intake/           validatie en S3-schrijflogica van de Lambda (mijlpaal 2)
+web/                       statische pagina (mijlpaal 4)
+deploy/                    infrastructuur als code (bv. Terraform of AWS CDK), nog te kiezen
 ```
 
-De backend (later) komt in dezelfde repository, zodat het rapportformaat als gedeelde Go-structuur gebruikt kan worden.
+## 12. Mijlpalen
 
-## 11. Voorgestelde mijlpalen
-
-1. ✅ **Detectie lokaal:** alleen `prei-collector status`, voor de drie OS'en. Er is nog geen server nodig. Hiermee testen we de detectie op echte toestellen van collega's (Defender, een AV van derden, XProtect, ClamAV).
-2. **Registratie en versturen:** `enroll` en `run`, samen met een minimale API die rapporten ontvangt en opslaat.
+1. ✅ **Detectie lokaal:** `prei-collector status` en de lokale statuspagina, voor de drie OS'en.
+2. **Versturen:**
+   - in de collector: `setup` (e-mailadres en toestel-ID) en `run`, plus een knop "Versturen" op de statuspagina;
+   - op AWS: API Gateway, Lambda met validatie (`POST /v1/reports`) en de S3-bucket.
 3. **Planning:** `install` en `uninstall`.
-4. **Distributie:** ondertekening en downloadpagina.
+4. **Statische pagina:** downloads plus handmatige upload (`POST /v1/uploads`).
+5. **Rapportering:** Airflow-DAG, de Snowflake-tabellen en -views, en het Tableau-dashboard.
+6. **Distributie:** ondertekening (vraag B).
 
-## 12. Open vragen voor dit deel
+## 13. Open vragen
 
 | # | Vraag | Voorstel |
 |---|---|---|
-| A | Welke AV-producten van derden worden in de organisatie effectief gebruikt (vooral op macOS en Linux)? | Inventariseren voor mijlpaal 1 |
-| B | Is er budget voor een Windows code signing-certificaat en een Apple Developer-account? | Ja, anders wordt de installatie voor medewerkers onhandig (waarschuwingen en blokkeringen) |
-| C | Hoeveel detail van scanresultaten: alleen het aantal gevonden bedreigingen, of ook de namen van de bedreigingen (nooit bestandspaden)? | Alleen het aantal |
+| A | Welke AV-producten van derden worden in de organisatie effectief gebruikt (vooral op macOS en Linux)? | Inventariseren tijdens de testfase |
+| B | Is er budget voor een Windows code signing-certificaat en een Apple Developer-account? | Uitgesteld |
+| C | Hoeveel detail van scanresultaten: alleen het aantal gevonden bedreigingen, of ook de namen van de bedreigingen (nooit bestandspaden)? | Alleen het aantal (zo geïmplementeerd) |
 | D | Rapportfrequentie: dagelijks, of ook bij elke aanmelding? | Dagelijks, en bij aanmelden |
-| E | Aanvaardt de auditor het model "geautomatiseerde zelfverklaring" (§8)? | Afstemmen voordat we veel bouwen |
+| E | Aanvaardt de auditor het model "zelfverklaring zonder authenticatie" (§7, §8)? | **Afstemmen voor mijlpaal 2** |
 | F | Welke drempels gelden voor "aandacht nodig" (§3.1)? | De voorlopige drempels van §3.1 bevestigen |
+| G | Bestaan Airflow, Snowflake en Tableau al in de organisatie? Wie beheert ze, en in welk AWS-account komt PREI? | Inventariseren voor mijlpaal 2 |
+| H | Hoe opent security een opgeladen bestand vanuit Tableau? | Een link via een kleine, beveiligde functie die een tijdelijke S3-link maakt, of rechtstreeks toegang tot de bucket voor security |
+| I | Welke e-maildomeinen zijn toegelaten? | Lijst opvragen bij IT |
+| J | Welke tool voor infrastructuur als code: Terraform of AWS CDK? | Wat het team al gebruikt |
+| K | Welke domeinnaam krijgen de statische pagina en de API? | Bv. `prei.<bedrijf>.be` en `api.prei.<bedrijf>.be` |
