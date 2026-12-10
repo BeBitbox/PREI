@@ -36,3 +36,17 @@ GOOS=darwin  GOARCH=arm64 go build -o dist/prei-collector-macos-arm64 ./cmd/prei
 GOOS=darwin  GOARCH=amd64 go build -o dist/prei-collector-macos-amd64 ./cmd/prei-collector
 GOOS=linux   GOARCH=amd64 go build -o dist/prei-collector-linux-amd64 ./cmd/prei-collector
 ```
+
+## Release maken
+
+Een tag die begint met `v` maakt automatisch een GitHub Release, met de builds voor alle platformen en `SHA256SUMS`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+- Een tag met een koppelteken, bv. `v0.2.0-rc.1`, wordt als *pre-release* gepubliceerd.
+- De installatie-instructies bovenaan de release komen uit [`docs/release/notes.md`](docs/release/notes.md).
+- Lokaal bouwen kan met `scripts/build-release.sh <versie> dist`.
+- Alleen bouwen zonder te publiceren: start de workflow **release** handmatig via *Actions*. De bestanden verschijnen dan als artifact bij die run.
